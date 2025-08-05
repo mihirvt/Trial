@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Send } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
 
 interface Message {
   id: string;
@@ -21,22 +22,76 @@ export function ChatInterface() {
     { id: '3', text: "In the last 4 days, there were discussions about product launches, a long debate on pricing, and several questions about skincare. Would you like a summary of any specific topic?", sender: 'ai', timestamp: '10:02 AM' },
   ]);
   const [input, setInput] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const scrollAreaRef = useRef<HTMLDivElement>(null);
 
-  const handleSendMessage = () => {
-    if (input.trim()) {
+  // Scroll to bottom on new messages
+  useEffect(() => {
+    if (scrollAreaRef.current) {
+      scrollAreaRef.current.scrollTo({
+        top: scrollAreaRef.current.scrollHeight,
+        behavior: 'smooth',
+      });
+    }
+  }, [messages]);
+
+  const handleSendMessage = async () => {
+    if (input.trim() === '' || isLoading) {
+      return;
+    }
+
+    const userMessage: Message = {
+      id: Date.now().toString(),
+      text: input,
+      sender: 'user',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
+
+    setMessages((prevMessages) => [...prevMessages, userMessage]);
+    setInput('');
+    setIsLoading(true);
+
+    try {
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ message: userMessage.text }),
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to get AI response');
+      }
+
+      const data = await response.json();
+      const aiResponse: Message = {
+        id: Date.now().toString() + '-ai',
+        text: data.response,
+        sender: 'ai',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages((prevMessages) => [...prevMessages, aiResponse]);
+    } catch (error) {
+      console.error('Error sending message:', error);
+      toast.error("Failed to get AI response. Please try again.");
       setMessages((prevMessages) => [
         ...prevMessages,
-        { id: Date.now().toString(), text: input, sender: 'user', timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) },
+        {
+          id: Date.now().toString() + '-error',
+          text: "Oops! Something went wrong. Please try again.",
+          sender: 'ai',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
       ]);
-      setInput('');
-      // In a real application, this would send the message to the backend for AI processing
-      // and then receive an AI response to add to messages.
+    } finally {
+      setIsLoading(false);
     }
   };
 
   return (
     <div className="flex flex-col flex-1 border rounded-lg shadow-sm bg-card">
-      <ScrollArea className="flex-1 p-4">
+      <ScrollArea className="flex-1 p-4" ref={scrollAreaRef}>
         <div className="space-y-4">
           {messages.map((message) => (
             <div
@@ -61,6 +116,13 @@ export function ChatInterface() {
               </div>
             </div>
           ))}
+          {isLoading && (
+            <div className="flex justify-start items-end gap-2">
+              <div className="max-w-[70%] p-3 rounded-lg bg-muted text-muted-foreground rounded-bl-none">
+                <p className="text-sm animate-pulse">Typing...</p>
+              </div>
+            </div>
+          )}
         </div>
       </ScrollArea>
       <div className="p-4 border-t flex gap-2 bg-card-foreground/5">
@@ -69,14 +131,19 @@ export function ChatInterface() {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyPress={(e) => {
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && !isLoading) {
               handleSendMessage();
             }
           }}
+          disabled={isLoading}
           className="flex-1 bg-input text-foreground border-border focus:ring-ring"
         />
-        <Button onClick={handleSendMessage} className="bg-primary text-primary-foreground hover:bg-primary/90">
-          <Send className="h-5 w-5" />
+        <Button onClick={handleSendMessage} disabled={isLoading} className="bg-primary text-primary-foreground hover:bg-primary/90">
+          {isLoading ? (
+            <span className="animate-spin">...</span>
+          ) : (
+            <Send className="h-5 w-5" />
+          )}
           <span className="sr-only">Send message</span>
         </Button>
       </div>
